@@ -1,6 +1,18 @@
 import api from './client';
 
 export const authApi = {
+  async register(payload) {
+    const response = await api.post('/auth/register', {
+      name: payload.name,
+      email: payload.email,
+      password: payload.password,
+      password_confirmation: payload.password_confirmation,
+      device_name: 'CMAH Mobile App',
+    });
+  
+    return response.data.data;
+  },
+  
   async login(credentials) {
     const response = await api.post('/auth/login', {
       email: credentials.email,

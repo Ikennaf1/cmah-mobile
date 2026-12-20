@@ -10,6 +10,7 @@ export const useAuth = () => {
     (state) => state.isInitializing
   );
 
+  const register = useAuthStore((state) => state.register);
   const login = useAuthStore((state) => state.login);
   const logout = useAuthStore((state) => state.logout);
   const restoreSession = useAuthStore(
@@ -25,6 +26,7 @@ export const useAuth = () => {
     token,
     isAuthenticated,
     isInitializing,
+    register,
     login,
     logout,
     restoreSession,

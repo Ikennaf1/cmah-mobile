@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 import { useAuthStore } from '../../src/store/authStore';
-
+import { colors, spacing, typography } from '../../src/theme';
 
 const COLORS = {
   primary: '#0756B9',
@@ -280,7 +280,7 @@ export default function LoginScreen() {
               Forgot password?
             </Text>
           </Pressable>
-
+          
           {/* Submit */}
           <Pressable
             style={[
@@ -298,6 +298,21 @@ export default function LoginScreen() {
               </Text>
             )}
           </Pressable>
+
+          {/* Register account */}
+          <View style={styles.registerRow}>
+            <Text style={styles.registerText}>
+              Don't have an account?
+            </Text>
+
+            <Link href="/(auth)/register" asChild>
+              <Pressable>
+                <Text style={styles.registerLink}>
+                  Create an account
+                </Text>
+              </Pressable>
+            </Link>
+          </View>
 
           {/* Footer */}
           <View style={styles.footer}>
@@ -432,6 +447,25 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     fontSize: 12,
     marginTop: 6,
+  },
+
+  registerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: spacing.xl,
+    gap: spacing.xs,
+  },
+  
+  registerText: {
+    color: colors.textSecondary,
+    fontSize: typography.sizes.sm,
+  },
+  
+  registerLink: {
+    color: colors.primary,
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.bold,
   },
 
   forgotPassword: {

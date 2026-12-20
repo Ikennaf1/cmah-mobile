@@ -8,6 +8,17 @@ export const useAuthStore = create((set) => ({
   isAuthenticated: false,
   isInitializing: true,
 
+  // Register a new staff account
+  register: async (payload) => {
+    const result = await authApi.register(payload);
+
+    if (!result?.user) {
+      throw new Error('Invalid registration response.');
+    }
+
+    return result;
+  },
+
   // Authenticate user
   login: async (credentials) => {
     const result = await authApi.login(credentials);
