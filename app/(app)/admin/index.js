@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowLeft, UserCheck } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, UserCheck, Users } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import theme, { colors, spacing, typography } from '../../../src/theme';
@@ -24,12 +24,34 @@ export default function AdminDashboard() {
         Manage staff accounts and registration requests.
       </Text>
 
+      {/* View Users and Edit Roles */}
+      <Pressable
+        // style={styles.menuCard}
+        style={styles.menuItem}
+        onPress={() => router.push('/admin/staff')}
+      >
+        {/* <View style={styles.menuIcon}> */}
+        <View style={styles.iconContainer}>
+          <Users size={24} color={colors.primary} />
+        </View>
+
+        <View style={styles.menuContent}>
+          <Text style={styles.menuTitle}>Staff Management</Text>
+          <Text style={styles.menuDescription}>
+            View staff accounts, change roles and manage access.
+          </Text>
+        </View>
+
+        <ChevronRight size={20} color={colors.textLight} />
+      </Pressable>
+
+      {/* Pending Registrations */}
       <Pressable
         style={styles.menuItem}
         onPress={() => router.push('/admin/registrations')}
       >
         <View style={styles.iconContainer}>
-          <UserCheck size={23} color={colors.primary} />
+          <UserCheck size={24} color={colors.primary} />
         </View>
 
         <View style={styles.menuContent}>
