@@ -24,6 +24,7 @@ export default function MoreScreen() {
         subtitle="Account and application settings"
       />
 
+      {/* Admin console */}
       {hasAdminAccess && (
         <Pressable
           style={styles.menuItem}
@@ -47,6 +48,7 @@ export default function MoreScreen() {
         </Pressable>
       )}
 
+      {/* Account info */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>
           Account
@@ -56,6 +58,8 @@ export default function MoreScreen() {
 
       </View>
 
+
+      {/* Current user session */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>
           Session
