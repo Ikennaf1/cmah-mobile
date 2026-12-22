@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { CalendarDays, Mail, MapPin, Pencil, Phone, UserRound } from 'lucide-react-native';
+import { CalendarDays, ChevronRight, ClipboardList, Mail, MapPin, Pencil, Phone, UserRound } from 'lucide-react-native';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppHeader from '../../../src/components/layout/AppHeader';
@@ -215,6 +215,29 @@ export default function PatientDetailsScreen() {
               </Text>
             </View>
           </View>
+          
+          {/* Clinical History */}
+          <Pressable
+            style={styles.clinicalHistoryButton}
+            onPress={() =>
+                router.push(`/(app)/patients/clinical-history/${id}`)
+            }
+            >
+            <View style={styles.clinicalHistoryIcon}>
+                <ClipboardList size={21} color={colors.primary} />
+            </View>
+
+            <View style={styles.clinicalHistoryText}>
+                <Text style={styles.clinicalHistoryTitle}>
+                Clinical History
+                </Text>
+                <Text style={styles.clinicalHistorySubtitle}>
+                View encounters and medical records
+                </Text>
+            </View>
+
+            <ChevronRight size={20} color={colors.textSecondary} />
+          </Pressable>
 
           <SectionCard title="Personal information">
             <InfoRow
@@ -461,5 +484,37 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  clinicalHistoryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: spacing.md,
+    marginVertical: spacing.md,
+  },
+  clinicalHistoryIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  clinicalHistoryText: {
+    flex: 1,
+  },
+  clinicalHistoryTitle: {
+    fontSize: typography.md,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  clinicalHistorySubtitle: {
+    fontSize: typography.xs,
+    color: colors.textSecondary,
+    marginTop: 4,
   },
 });
