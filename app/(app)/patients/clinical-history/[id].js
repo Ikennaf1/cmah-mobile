@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Activity, CalendarDays, ChevronRight, ClipboardList, FileText, Pill, Plus, Stethoscope, X } from 'lucide-react-native';
+import { Activity, CalendarDays, ChevronRight, ClipboardList, FileText, Pencil, Pill, Plus, Stethoscope, Trash2, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppHeader from '../../../../src/components/layout/AppHeader';
 import { usePatientEncounters } from '../../../../src/hooks/useEncounters';
-import { usePatientObservations } from '../../../../src/hooks/useObservations';
+import { useDeleteObservation, usePatientObservations } from '../../../../src/hooks/useObservations';
 import { usePatient } from '../../../../src/hooks/usePatients';
 import { colors, spacing, typography } from '../../../../src/theme';
 
@@ -27,9 +27,11 @@ const getPatientName = patient => {
 
   const name = names.find(item => item.use === 'official') ?? names[0];
 
-  return [...(name.given ?? []), name.family]
-    .filter(Boolean)
-    .join(' ') || 'Patient';
+  return (
+    [...(name.given ?? []), name.family]
+      .filter(Boolean)
+      .join(' ') || 'Patient'
+  );
 };
 
 const getBundleResources = (bundle, resourceType) => {
@@ -62,10 +64,12 @@ const getEncounterDate = encounter =>
   null;
 
 const getEncounterTitle = encounter => {
-  const type = encounter?.type?.[0]?.text ??
+  const type =
+    encounter?.type?.[0]?.text ??
     encounter?.type?.[0]?.coding?.[0]?.display;
 
-  const serviceType = encounter?.serviceType?.text ??
+  const serviceType =
+    encounter?.serviceType?.text ??
     encounter?.serviceType?.coding?.[0]?.display;
 
   return (
@@ -158,7 +162,9 @@ const getQuantityValue = observation => {
 
   if (!quantity) return null;
 
-  return `${quantity.value ?? ''}${quantity.unit ? ` ${quantity.unit}` : ''}`.trim();
+  return `${quantity.value ?? ''}${
+    quantity.unit ? ` ${quantity.unit}` : ''
+  }`.trim();
 };
 
 const isVitalSignsObservation = observation => {
@@ -189,15 +195,13 @@ const getVitalSignItems = observation => {
 
   if (systolic) {
     bloodPressure.push(
-      systolic.valueQuantity?.value ??
-      getComponentValue(systolic)
+      systolic.valueQuantity?.value ?? getComponentValue(systolic)
     );
   }
 
   if (diastolic) {
     bloodPressure.push(
-      diastolic.valueQuantity?.value ??
-      getComponentValue(diastolic)
+      diastolic.valueQuantity?.value ?? getComponentValue(diastolic)
     );
   }
 
@@ -282,9 +286,7 @@ const getObservationReferenceId = reference => {
 
 const getHasMemberIds = observation =>
   (observation?.hasMember ?? [])
-    .map(member =>
-      getObservationReferenceId(member?.reference)
-    )
+    .map(member => getObservationReferenceId(member?.reference))
     .filter(Boolean);
 
 const isClinicalRecordingObservation = observation =>
@@ -350,6 +352,7 @@ const getStatusColor = status => {
   return colors.textSecondary;
 };
 
+// Keep the existing four clinical actions.
 const clinicalActions = [
   {
     key: 'encounter',
@@ -450,6 +453,9 @@ const EncounterCard = ({ encounter }) => {
 const VitalSignsCard = ({
   observation,
   linkedObservations = [],
+  onEdit,
+  onDelete,
+  deleting = false,
 }) => {
   const vitalItems = isVitalSignsObservation(observation)
     ? getVitalSignItems(observation)
@@ -575,6 +581,39 @@ const VitalSignsCard = ({
           No measurements or linked results are available.
         </Text>
       )}
+
+      {/* Edit and Delete actions */}
+      <View style={styles.observationActions}>
+        <Pressable
+          style={styles.editObservationButton}
+          onPress={onEdit}
+          disabled={deleting}
+        >
+          <Pencil size={16} color={colors.primary} />
+          <Text style={styles.editObservationButtonText}>
+            Edit
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.deleteObservationButton}
+          onPress={onDelete}
+          disabled={deleting}
+        >
+          {deleting ? (
+            <ActivityIndicator
+              size="small"
+              color={colors.danger}
+            />
+          ) : (
+            <Trash2 size={16} color={colors.danger} />
+          )}
+
+          <Text style={styles.deleteObservationButtonText}>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 };
@@ -712,6 +751,9 @@ export default function ClinicalHistoryScreen() {
   const patientId = Array.isArray(id) ? id[0] : id;
 
   const [actionMenuVisible, setActionMenuVisible] = useState(false);
+  const [deletingObservationId, setDeletingObservationId] = useState(null);
+
+  const deleteObservation = useDeleteObservation();
 
   const {
     data: patientData,
@@ -759,6 +801,7 @@ export default function ClinicalHistoryScreen() {
     [observations]
   );
 
+  // Collect all child Observation IDs referenced by hasMember.
   const linkedLabIds = useMemo(() => {
     const ids = new Set();
 
@@ -769,6 +812,8 @@ export default function ClinicalHistoryScreen() {
     return ids;
   }, [observations]);
 
+  // Linked laboratory results are displayed inside their parent card.
+  // They must not appear again as standalone observations.
   const otherObservations = useMemo(
     () =>
       observations.filter(observation => {
@@ -820,9 +865,6 @@ export default function ClinicalHistoryScreen() {
     encountersLoading ||
     observationsLoading;
 
-  const isRefreshing =
-    false;
-
   const handleRefresh = () => {
     refetchPatient();
     refetchEncounters();
@@ -834,6 +876,77 @@ export default function ClinicalHistoryScreen() {
 
     router.push(
       `/(app)/patients/clinical-history/${action.route}/${patientId}`
+    );
+  };
+
+  const handleEditClinicalRecording = observation => {
+    if (!observation?.id) return;
+
+    router.push({
+      pathname: `/(app)/patients/clinical-history/observations/edit/${observation.id}`,
+      params: { patientId },
+    });
+  };
+
+  const handleDeleteClinicalRecording = observation => {
+    if (!observation?.id) return;
+
+    const linkedIds = [...new Set(getHasMemberIds(observation))];
+
+    const linkedCount = linkedIds.length;
+
+    const message = linkedCount
+      ? `This will remove this clinical recording and its ${linkedCount} linked laboratory result${linkedCount === 1 ? '' : 's'} from the patient's clinical history. This action cannot be undone.`
+      : 'This will remove this clinical recording from the patient’s clinical history. This action cannot be undone.';
+
+    Alert.alert(
+      'Delete clinical recording?',
+      message,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingObservationId(observation.id);
+
+            try {
+              // Delete linked laboratory Observations first.
+              for (const linkedId of linkedIds) {
+                await deleteObservation.mutateAsync(linkedId);
+              }
+
+              // Delete the parent clinical recording last.
+              await deleteObservation.mutateAsync(observation.id);
+
+              await refetchObservations();
+
+              Alert.alert(
+                'Deleted',
+                'The clinical recording has been deleted.'
+              );
+            } catch (error) {
+              console.error(
+                'Unable to delete clinical recording:',
+                error
+              );
+
+              Alert.alert(
+                'Delete failed',
+                error?.response?.data?.message ??
+                  'The clinical recording could not be completely deleted. Please refresh and try again.'
+              );
+
+              await refetchObservations();
+            } finally {
+              setDeletingObservationId(null);
+            }
+          },
+        },
+      ]
     );
   };
 
@@ -871,8 +984,7 @@ export default function ClinicalHistoryScreen() {
     );
   }
 
-  const hasErrors =
-    encountersError || observationsError;
+  const hasErrors = encountersError || observationsError;
 
   return (
     <View style={styles.container}>
@@ -887,7 +999,7 @@ export default function ClinicalHistoryScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isRefreshing}
+            refreshing={false}
             onRefresh={handleRefresh}
             tintColor={colors.primary}
             colors={[colors.primary]}
@@ -996,7 +1108,7 @@ export default function ClinicalHistoryScreen() {
           )}
         </View>
 
-        {/* Vital signs and grouped laboratory results */}
+        {/* Clinical Recordings */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
@@ -1038,6 +1150,15 @@ export default function ClinicalHistoryScreen() {
                   key={observation.id}
                   observation={observation}
                   linkedObservations={linkedObservations}
+                  onEdit={() =>
+                    handleEditClinicalRecording(observation)
+                  }
+                  onDelete={() =>
+                    handleDeleteClinicalRecording(observation)
+                  }
+                  deleting={
+                    deletingObservationId === observation.id
+                  }
                 />
               );
             })
@@ -1050,7 +1171,7 @@ export default function ClinicalHistoryScreen() {
           )}
         </View>
 
-        {/* Other observations */}
+        {/* Other Observations */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
@@ -1435,6 +1556,45 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
     marginTop: spacing.md,
+  },
+  observationActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  editObservationButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    borderRadius: 9,
+    backgroundColor: colors.primaryLight,
+  },
+  editObservationButtonText: {
+    color: colors.primary,
+    fontSize: typography.sizes.sm,
+    fontWeight: '700',
+  },
+  deleteObservationButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    borderRadius: 9,
+    backgroundColor: colors.dangerLight,
+  },
+  deleteObservationButtonText: {
+    color: colors.danger,
+    fontSize: typography.sizes.sm,
+    fontWeight: '700',
   },
   emptyCard: {
     backgroundColor: colors.surface,
