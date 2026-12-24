@@ -2011,12 +2011,14 @@ const styles = StyleSheet.create({
 
   summaryRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginBottom: spacing.lg,
   },
-
+  
   summaryCard: {
-    flex: 1,
+    flexBasis: '48%',
+    flexGrow: 1,
     backgroundColor: colors.surface,
     borderRadius: 12,
     padding: spacing.md,
