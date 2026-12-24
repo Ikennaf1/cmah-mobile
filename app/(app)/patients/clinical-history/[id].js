@@ -3,10 +3,15 @@ import { Activity, CalendarDays, ChevronRight, ClipboardList, FileText, Pencil, 
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppHeader from '../../../../src/components/layout/AppHeader';
-import { usePatientEncounters } from '../../../../src/hooks/useEncounters';
+import { useDeleteCondition, usePatientConditions } from '../../../../src/hooks/useConditions';
+import { useDeleteEncounter, usePatientEncounters } from '../../../../src/hooks/useEncounters';
 import { useDeleteObservation, usePatientObservations } from '../../../../src/hooks/useObservations';
 import { usePatient } from '../../../../src/hooks/usePatients';
 import { colors, spacing, typography } from '../../../../src/theme';
+
+// -----------------------------------------------------------------------------
+// General helpers
+// -----------------------------------------------------------------------------
 
 const formatDate = value => {
   if (!value) return 'Date not recorded';
@@ -56,6 +61,10 @@ const getBundleResources = (bundle, resourceType) => {
     );
 };
 
+// -----------------------------------------------------------------------------
+// Encounter helpers
+// -----------------------------------------------------------------------------
+
 const getEncounterDate = encounter =>
   encounter?.period?.start ??
   encounter?.actualPeriod?.start ??
@@ -83,6 +92,8 @@ const getEncounterTitle = encounter => {
 const getEncounterStatus = status => {
   const labels = {
     planned: 'Planned',
+    arrived: 'Arrived',
+    triaged: 'Triaged',
     'in-progress': 'In Progress',
     onleave: 'On Leave',
     finished: 'Finished',
@@ -98,6 +109,10 @@ const getEncounterClass = encounter =>
   encounter?.class?.display ??
   encounter?.class?.code ??
   'Not specified';
+
+// -----------------------------------------------------------------------------
+// Observation helpers
+// -----------------------------------------------------------------------------
 
 const getObservationDate = observation =>
   observation?.effectiveDateTime ??
@@ -336,6 +351,52 @@ const getLabStatusLabel = status => {
   return labels[status] ?? status ?? 'Unknown';
 };
 
+// -----------------------------------------------------------------------------
+// Condition helpers
+// -----------------------------------------------------------------------------
+
+const getConditionDate = condition =>
+  condition?.onsetDateTime ??
+  condition?.onsetPeriod?.start ??
+  condition?.recordedDate ??
+  condition?.meta?.lastUpdated ??
+  null;
+
+const getConditionTitle = condition =>
+  condition?.code?.text ??
+  condition?.code?.coding?.find(item => item?.display)?.display ??
+  condition?.code?.coding?.find(item => item?.code)?.code ??
+  'Clinical Condition';
+
+const getConditionClinicalStatus = condition =>
+  condition?.clinicalStatus?.text ??
+  condition?.clinicalStatus?.coding?.[0]?.display ??
+  condition?.clinicalStatus?.coding?.[0]?.code ??
+  'Status not recorded';
+
+const getConditionVerificationStatus = condition =>
+  condition?.verificationStatus?.text ??
+  condition?.verificationStatus?.coding?.[0]?.display ??
+  condition?.verificationStatus?.coding?.[0]?.code ??
+  null;
+
+const getConditionNotes = condition =>
+  condition?.note?.map(item => item?.text).filter(Boolean).join('\n') ?? '';
+
+const getConditionCategory = condition =>
+  condition?.category?.[0]?.text ??
+  condition?.category?.[0]?.coding?.[0]?.display ??
+  null;
+
+const getConditionSeverity = condition =>
+  condition?.severity?.text ??
+  condition?.severity?.coding?.[0]?.display ??
+  null;
+
+// -----------------------------------------------------------------------------
+// Status color
+// -----------------------------------------------------------------------------
+
 const getStatusColor = status => {
   if (status === 'finished' || status === 'final') {
     return colors.success;
@@ -352,7 +413,10 @@ const getStatusColor = status => {
   return colors.textSecondary;
 };
 
-// Keep the existing four clinical actions.
+// -----------------------------------------------------------------------------
+// Add actions
+// -----------------------------------------------------------------------------
+
 const clinicalActions = [
   {
     key: 'encounter',
@@ -384,8 +448,18 @@ const clinicalActions = [
   },
 ];
 
-const EncounterCard = ({ encounter }) => {
+// -----------------------------------------------------------------------------
+// Encounter card
+// -----------------------------------------------------------------------------
+
+const EncounterCard = ({
+  encounter,
+  onEdit,
+  onDelete,
+  deleting = false,
+}) => {
   const status = encounter?.status ?? 'unknown';
+  const statusColor = getStatusColor(status);
 
   return (
     <View style={styles.recordCard}>
@@ -407,13 +481,13 @@ const EncounterCard = ({ encounter }) => {
         <View
           style={[
             styles.statusBadge,
-            { backgroundColor: `${getStatusColor(status)}18` },
+            { backgroundColor: `${statusColor}18` },
           ]}
         >
           <Text
             style={[
               styles.statusText,
-              { color: getStatusColor(status) },
+              { color: statusColor },
             ]}
           >
             {getEncounterStatus(status)}
@@ -425,6 +499,7 @@ const EncounterCard = ({ encounter }) => {
 
       <View style={styles.recordDetailRow}>
         <Text style={styles.detailLabel}>Class</Text>
+
         <Text style={styles.detailValue}>
           {getEncounterClass(encounter)}
         </Text>
@@ -433,6 +508,7 @@ const EncounterCard = ({ encounter }) => {
       {encounter?.reasonCode?.[0]?.text ? (
         <View style={styles.recordDetailRow}>
           <Text style={styles.detailLabel}>Reason</Text>
+
           <Text style={styles.detailValue}>
             {encounter.reasonCode[0].text}
           </Text>
@@ -446,9 +522,46 @@ const EncounterCard = ({ encounter }) => {
           </Text>
         </View>
       ) : null}
+
+      <View style={styles.observationActions}>
+        <Pressable
+          style={styles.editObservationButton}
+          onPress={onEdit}
+          disabled={deleting}
+        >
+          <Pencil size={16} color={colors.primary} />
+
+          <Text style={styles.editObservationButtonText}>
+            Edit
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.deleteObservationButton}
+          onPress={onDelete}
+          disabled={deleting}
+        >
+          {deleting ? (
+            <ActivityIndicator
+              size="small"
+              color={colors.danger}
+            />
+          ) : (
+            <Trash2 size={16} color={colors.danger} />
+          )}
+
+          <Text style={styles.deleteObservationButtonText}>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 };
+
+// -----------------------------------------------------------------------------
+// Clinical recording card
+// -----------------------------------------------------------------------------
 
 const VitalSignsCard = ({
   observation,
@@ -582,7 +695,6 @@ const VitalSignsCard = ({
         </Text>
       )}
 
-      {/* Edit and Delete actions */}
       <View style={styles.observationActions}>
         <Pressable
           style={styles.editObservationButton}
@@ -590,6 +702,7 @@ const VitalSignsCard = ({
           disabled={deleting}
         >
           <Pencil size={16} color={colors.primary} />
+
           <Text style={styles.editObservationButtonText}>
             Edit
           </Text>
@@ -617,6 +730,10 @@ const VitalSignsCard = ({
     </View>
   );
 };
+
+// -----------------------------------------------------------------------------
+// Standalone observation card
+// -----------------------------------------------------------------------------
 
 const ObservationCard = ({ observation }) => {
   const notes = getObservationNotes(observation);
@@ -659,6 +776,179 @@ const ObservationCard = ({ observation }) => {
   );
 };
 
+// -----------------------------------------------------------------------------
+// Condition card
+// -----------------------------------------------------------------------------
+
+const ConditionCard = ({
+  condition,
+  onEdit,
+  onDelete,
+  deleting = false,
+}) => {
+  const clinicalStatus = getConditionClinicalStatus(condition);
+  const verificationStatus = getConditionVerificationStatus(condition);
+  const notes = getConditionNotes(condition);
+  const statusColor = getStatusColor(clinicalStatus);
+
+  return (
+    <View style={styles.recordCard}>
+      <View style={styles.recordHeader}>
+        <View style={styles.recordIcon}>
+          <ClipboardList size={19} color={colors.primary} />
+        </View>
+
+        <View style={styles.recordHeaderInfo}>
+          <Text style={styles.recordTitle}>
+            {getConditionTitle(condition)}
+          </Text>
+
+          <Text style={styles.recordDate}>
+            {formatDate(getConditionDate(condition))}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: `${statusColor}18` },
+          ]}
+        >
+          <Text style={[styles.statusText, { color: statusColor }]}>
+            {clinicalStatus}
+          </Text>
+        </View>
+      </View>
+
+      {(getConditionCategory(condition) ||
+        getConditionSeverity(condition) ||
+        verificationStatus) ? (
+        <>
+          <View style={styles.recordDivider} />
+
+          {getConditionCategory(condition) ? (
+            <View style={styles.recordDetailRow}>
+              <Text style={styles.detailLabel}>Category</Text>
+
+              <Text style={styles.detailValue}>
+                {getConditionCategory(condition)}
+              </Text>
+            </View>
+          ) : null}
+
+          {getConditionSeverity(condition) ? (
+            <View style={styles.recordDetailRow}>
+              <Text style={styles.detailLabel}>Severity</Text>
+
+              <Text style={styles.detailValue}>
+                {getConditionSeverity(condition)}
+              </Text>
+            </View>
+          ) : null}
+
+          {verificationStatus ? (
+            <View style={styles.recordDetailRow}>
+              <Text style={styles.detailLabel}>Verification</Text>
+
+              <Text style={styles.detailValue}>
+                {verificationStatus}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      ) : null}
+
+      {notes ? (
+        <View style={styles.observationNotes}>
+          <Text style={styles.notesLabel}>Clinical Notes</Text>
+          <Text style={styles.notesText}>{notes}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.observationActions}>
+        <Pressable
+          style={styles.editObservationButton}
+          onPress={onEdit}
+          disabled={deleting}
+        >
+          <Pencil size={16} color={colors.primary} />
+
+          <Text style={styles.editObservationButtonText}>
+            Edit
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.deleteObservationButton}
+          onPress={onDelete}
+          disabled={deleting}
+        >
+          {deleting ? (
+            <ActivityIndicator
+              size="small"
+              color={colors.danger}
+            />
+          ) : (
+            <Trash2 size={16} color={colors.danger} />
+          )}
+
+          <Text style={styles.deleteObservationButtonText}>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// Pagination
+// -----------------------------------------------------------------------------
+
+const ShowMoreControls = ({
+  visibleCount,
+  totalCount,
+  onShowMore,
+  onShowLess,
+}) => {
+  if (totalCount <= 1) return null;
+
+  const hasMore = visibleCount < totalCount;
+  const isExpanded = visibleCount > 1;
+
+  if (!hasMore && !isExpanded) return null;
+
+  return (
+    <View style={styles.paginationControls}>
+      {hasMore ? (
+        <Pressable
+          style={styles.paginationButton}
+          onPress={onShowMore}
+        >
+          <Text style={styles.paginationButtonText}>
+            Show more ({totalCount - visibleCount} remaining)
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {isExpanded ? (
+        <Pressable
+          style={styles.paginationButton}
+          onPress={onShowLess}
+        >
+          <Text style={styles.paginationButtonText}>
+            Show less
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// Empty section
+// -----------------------------------------------------------------------------
+
 const EmptySection = ({ icon: Icon, title, description }) => (
   <View style={styles.emptyCard}>
     <View style={styles.emptyIcon}>
@@ -669,6 +959,10 @@ const EmptySection = ({ icon: Icon, title, description }) => (
     <Text style={styles.emptyDescription}>{description}</Text>
   </View>
 );
+
+// -----------------------------------------------------------------------------
+// Add action menu
+// -----------------------------------------------------------------------------
 
 const ClinicalActionMenu = ({
   visible,
@@ -746,14 +1040,57 @@ const ClinicalActionMenu = ({
   </Modal>
 );
 
+// -----------------------------------------------------------------------------
+// Main Clinical History screen
+// -----------------------------------------------------------------------------
+
 export default function ClinicalHistoryScreen() {
   const { id } = useLocalSearchParams();
+
   const patientId = Array.isArray(id) ? id[0] : id;
 
   const [actionMenuVisible, setActionMenuVisible] = useState(false);
+
   const [deletingObservationId, setDeletingObservationId] = useState(null);
+  const [deletingEncounterId, setDeletingEncounterId] = useState(null);
+  const [deletingConditionId, setDeletingConditionId] = useState(null);
+
+  const [visibleCounts, setVisibleCounts] = useState({
+    encounters: 1,
+    conditions: 1,
+    recordings: 1,
+    observations: 1,
+  });
+
+  // ---------------------------------------------------------------------------
+  // Pagination handlers
+  // ---------------------------------------------------------------------------
+
+  const showMore = key => {
+    setVisibleCounts(previous => ({
+      ...previous,
+      [key]: previous[key] + 5,
+    }));
+  };
+
+  const showLess = key => {
+    setVisibleCounts(previous => ({
+      ...previous,
+      [key]: 1,
+    }));
+  };
+
+  // ---------------------------------------------------------------------------
+  // Mutations
+  // ---------------------------------------------------------------------------
 
   const deleteObservation = useDeleteObservation();
+  const deleteEncounter = useDeleteEncounter(patientId);
+  const deleteCondition = useDeleteCondition(patientId);
+
+  // ---------------------------------------------------------------------------
+  // Patient query
+  // ---------------------------------------------------------------------------
 
   const {
     data: patientData,
@@ -762,6 +1099,10 @@ export default function ClinicalHistoryScreen() {
     refetch: refetchPatient,
   } = usePatient(patientId);
 
+  // ---------------------------------------------------------------------------
+  // Encounter query
+  // ---------------------------------------------------------------------------
+
   const {
     data: encounterData,
     isLoading: encountersLoading,
@@ -769,12 +1110,31 @@ export default function ClinicalHistoryScreen() {
     refetch: refetchEncounters,
   } = usePatientEncounters(patientId);
 
+  // ---------------------------------------------------------------------------
+  // Condition query
+  // ---------------------------------------------------------------------------
+
+  const {
+    data: conditionData,
+    isLoading: conditionsLoading,
+    isError: conditionsError,
+    refetch: refetchConditions,
+  } = usePatientConditions(patientId);
+
+  // ---------------------------------------------------------------------------
+  // Observation query
+  // ---------------------------------------------------------------------------
+
   const {
     data: observationData,
     isLoading: observationsLoading,
     isError: observationsError,
     refetch: refetchObservations,
   } = usePatientObservations(patientId);
+
+  // ---------------------------------------------------------------------------
+  // Patient data
+  // ---------------------------------------------------------------------------
 
   const patient = useMemo(
     () => getPatientResource(patientData),
@@ -786,6 +1146,10 @@ export default function ClinicalHistoryScreen() {
     [patient]
   );
 
+  // ---------------------------------------------------------------------------
+  // Resource collections
+  // ---------------------------------------------------------------------------
+
   const encounters = useMemo(
     () => getBundleResources(encounterData, 'Encounter'),
     [encounterData]
@@ -796,10 +1160,19 @@ export default function ClinicalHistoryScreen() {
     [observationData]
   );
 
+  const conditions = useMemo(
+    () => getBundleResources(conditionData, 'Condition'),
+    [conditionData]
+  );
+
   const vitalSigns = useMemo(
     () => observations.filter(isClinicalRecordingObservation),
     [observations]
   );
+
+  // ---------------------------------------------------------------------------
+  // Linked laboratory observations
+  // ---------------------------------------------------------------------------
 
   // Collect all child Observation IDs referenced by hasMember.
   const linkedLabIds = useMemo(() => {
@@ -830,6 +1203,10 @@ export default function ClinicalHistoryScreen() {
     [observations, linkedLabIds]
   );
 
+  // ---------------------------------------------------------------------------
+  // Sorted records
+  // ---------------------------------------------------------------------------
+
   const sortedEncounters = useMemo(
     () =>
       [...encounters].sort(
@@ -838,6 +1215,16 @@ export default function ClinicalHistoryScreen() {
           new Date(getEncounterDate(a) || 0).getTime()
       ),
     [encounters]
+  );
+
+  const sortedConditions = useMemo(
+    () =>
+      [...conditions].sort(
+        (a, b) =>
+          new Date(getConditionDate(b) || 0).getTime() -
+          new Date(getConditionDate(a) || 0).getTime()
+      ),
+    [conditions]
   );
 
   const sortedVitalSigns = useMemo(
@@ -860,16 +1247,26 @@ export default function ClinicalHistoryScreen() {
     [otherObservations]
   );
 
+  // ---------------------------------------------------------------------------
+  // Loading and refresh
+  // ---------------------------------------------------------------------------
+
   const isLoading =
     patientLoading ||
     encountersLoading ||
+    conditionsLoading ||
     observationsLoading;
 
   const handleRefresh = () => {
     refetchPatient();
     refetchEncounters();
+    refetchConditions();
     refetchObservations();
   };
+
+  // ---------------------------------------------------------------------------
+  // Add action navigation
+  // ---------------------------------------------------------------------------
 
   const handleActionSelect = action => {
     setActionMenuVisible(false);
@@ -879,14 +1276,161 @@ export default function ClinicalHistoryScreen() {
     );
   };
 
+  // ---------------------------------------------------------------------------
+  // Encounter editing
+  // ---------------------------------------------------------------------------
+
+  const handleEditEncounter = encounter => {
+    if (!encounter?.id) return;
+
+    router.push({
+      pathname:
+        '/(app)/patients/clinical-history/encounters/edit/[id]',
+      params: {
+        id: encounter.id,
+        patientId,
+      },
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Encounter deletion
+  // ---------------------------------------------------------------------------
+
+  const handleDeleteEncounter = encounter => {
+    if (!encounter?.id) return;
+
+    Alert.alert(
+      'Delete encounter?',
+      'This will permanently remove this encounter from the patient’s clinical history. This action cannot be undone.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingEncounterId(encounter.id);
+
+            try {
+              await deleteEncounter.mutateAsync(encounter.id);
+
+              await refetchEncounters();
+
+              Alert.alert(
+                'Deleted',
+                'The encounter has been deleted.'
+              );
+            } catch (error) {
+              console.error(
+                'Unable to delete encounter:',
+                error
+              );
+
+              Alert.alert(
+                'Delete failed',
+                error?.response?.data?.message ??
+                  'The encounter could not be deleted. Please refresh and try again.'
+              );
+
+              await refetchEncounters();
+            } finally {
+              setDeletingEncounterId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // ---------------------------------------------------------------------------
+  // Condition editing
+  // ---------------------------------------------------------------------------
+
+  const handleEditCondition = condition => {
+    if (!condition?.id) return;
+
+    router.push({
+      pathname:
+        '/(app)/patients/clinical-history/conditions/edit/[id]',
+      params: {
+        id: condition.id,
+        patientId,
+      },
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Condition deletion
+  // ---------------------------------------------------------------------------
+
+  const handleDeleteCondition = condition => {
+    if (!condition?.id) return;
+
+    Alert.alert(
+      'Delete condition?',
+      'This will permanently remove this condition from the patient’s clinical history. This action cannot be undone.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingConditionId(condition.id);
+
+            try {
+              await deleteCondition.mutateAsync(condition.id);
+
+              await refetchConditions();
+
+              Alert.alert(
+                'Deleted',
+                'The condition has been deleted.'
+              );
+            } catch (error) {
+              console.error(
+                'Unable to delete condition:',
+                error
+              );
+
+              Alert.alert(
+                'Delete failed',
+                error?.response?.data?.message ??
+                  'The condition could not be deleted. Please refresh and try again.'
+              );
+
+              await refetchConditions();
+            } finally {
+              setDeletingConditionId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // ---------------------------------------------------------------------------
+  // Clinical recording editing
+  // ---------------------------------------------------------------------------
+
   const handleEditClinicalRecording = observation => {
     if (!observation?.id) return;
 
     router.push({
-      pathname: `/(app)/patients/clinical-history/observations/edit/${observation.id}`,
+      pathname:
+        `/(app)/patients/clinical-history/observations/edit/${observation.id}`,
       params: { patientId },
     });
   };
+
+  // ---------------------------------------------------------------------------
+  // Clinical recording deletion
+  // ---------------------------------------------------------------------------
 
   const handleDeleteClinicalRecording = observation => {
     if (!observation?.id) return;
@@ -950,6 +1494,10 @@ export default function ClinicalHistoryScreen() {
     );
   };
 
+  // ---------------------------------------------------------------------------
+  // Loading screen
+  // ---------------------------------------------------------------------------
+
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
@@ -964,6 +1512,10 @@ export default function ClinicalHistoryScreen() {
       </View>
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Patient error screen
+  // ---------------------------------------------------------------------------
 
   if (patientError || !patient) {
     return (
@@ -984,7 +1536,14 @@ export default function ClinicalHistoryScreen() {
     );
   }
 
-  const hasErrors = encountersError || observationsError;
+  const hasErrors =
+    encountersError ||
+    conditionsError ||
+    observationsError;
+
+  // ---------------------------------------------------------------------------
+  // Main screen
+  // ---------------------------------------------------------------------------
 
   return (
     <View style={styles.container}>
@@ -1073,7 +1632,10 @@ export default function ClinicalHistoryScreen() {
           </View>
         )}
 
+        {/* ----------------------------------------------------------------- */}
         {/* Encounters */}
+        {/* ----------------------------------------------------------------- */}
+
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
@@ -1093,12 +1655,31 @@ export default function ClinicalHistoryScreen() {
           </View>
 
           {sortedEncounters.length ? (
-            sortedEncounters.map(encounter => (
-              <EncounterCard
-                key={encounter.id}
-                encounter={encounter}
+            <>
+              {sortedEncounters
+                .slice(0, visibleCounts.encounters)
+                .map(encounter => (
+                  <EncounterCard
+                    key={encounter.id}
+                    encounter={encounter}
+                    onEdit={() => handleEditEncounter(encounter)}
+                    onDelete={() => handleDeleteEncounter(encounter)}
+                    deleting={
+                      deletingEncounterId === encounter.id
+                    }
+                  />
+                ))}
+
+              <ShowMoreControls
+                visibleCount={Math.min(
+                  visibleCounts.encounters,
+                  sortedEncounters.length
+                )}
+                totalCount={sortedEncounters.length}
+                onShowMore={() => showMore('encounters')}
+                onShowLess={() => showLess('encounters')}
               />
-            ))
+            </>
           ) : (
             <EmptySection
               icon={Stethoscope}
@@ -1108,7 +1689,67 @@ export default function ClinicalHistoryScreen() {
           )}
         </View>
 
+        {/* ----------------------------------------------------------------- */}
+        {/* Conditions */}
+        {/* ----------------------------------------------------------------- */}
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionHeading}>
+              <ClipboardList
+                size={19}
+                color={colors.primary}
+              />
+
+              <Text style={styles.sectionTitle}>
+                Conditions
+              </Text>
+            </View>
+
+            <Text style={styles.sectionCount}>
+              {conditions.length}
+            </Text>
+          </View>
+
+          {sortedConditions.length ? (
+            <>
+              {sortedConditions
+                .slice(0, visibleCounts.conditions)
+                .map(condition => (
+                  <ConditionCard
+                    key={condition.id}
+                    condition={condition}
+                    onEdit={() => handleEditCondition(condition)}
+                    onDelete={() => handleDeleteCondition(condition)}
+                    deleting={
+                      deletingConditionId === condition.id
+                    }
+                  />
+                ))}
+
+              <ShowMoreControls
+                visibleCount={Math.min(
+                  visibleCounts.conditions,
+                  sortedConditions.length
+                )}
+                totalCount={sortedConditions.length}
+                onShowMore={() => showMore('conditions')}
+                onShowLess={() => showLess('conditions')}
+              />
+            </>
+          ) : (
+            <EmptySection
+              icon={ClipboardList}
+              title="No conditions recorded"
+              description="Diagnoses and clinical conditions recorded for this patient will appear here."
+            />
+          )}
+        </View>
+
+        {/* ----------------------------------------------------------------- */}
         {/* Clinical Recordings */}
+        {/* ----------------------------------------------------------------- */}
+
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
@@ -1128,40 +1769,58 @@ export default function ClinicalHistoryScreen() {
           </View>
 
           {sortedVitalSigns.length ? (
-            sortedVitalSigns.map(observation => {
-              const memberIds = new Set(
-                getHasMemberIds(observation)
-              );
+            <>
+              {sortedVitalSigns
+                .slice(0, visibleCounts.recordings)
+                .map(observation => {
+                  const memberIds = new Set(
+                    getHasMemberIds(observation)
+                  );
 
-              const linkedObservations = observations
-                .filter(
-                  item =>
-                    item.id &&
-                    memberIds.has(item.id)
-                )
-                .sort(
-                  (a, b) =>
-                    new Date(getObservationDate(a) || 0).getTime() -
-                    new Date(getObservationDate(b) || 0).getTime()
-                );
+                  const linkedObservations = observations
+                    .filter(
+                      item =>
+                        item.id &&
+                        memberIds.has(item.id)
+                    )
+                    .sort(
+                      (a, b) =>
+                        new Date(
+                          getObservationDate(a) || 0
+                        ).getTime() -
+                        new Date(
+                          getObservationDate(b) || 0
+                        ).getTime()
+                    );
 
-              return (
-                <VitalSignsCard
-                  key={observation.id}
-                  observation={observation}
-                  linkedObservations={linkedObservations}
-                  onEdit={() =>
-                    handleEditClinicalRecording(observation)
-                  }
-                  onDelete={() =>
-                    handleDeleteClinicalRecording(observation)
-                  }
-                  deleting={
-                    deletingObservationId === observation.id
-                  }
-                />
-              );
-            })
+                  return (
+                    <VitalSignsCard
+                      key={observation.id}
+                      observation={observation}
+                      linkedObservations={linkedObservations}
+                      onEdit={() =>
+                        handleEditClinicalRecording(observation)
+                      }
+                      onDelete={() =>
+                        handleDeleteClinicalRecording(observation)
+                      }
+                      deleting={
+                        deletingObservationId === observation.id
+                      }
+                    />
+                  );
+                })}
+
+              <ShowMoreControls
+                visibleCount={Math.min(
+                  visibleCounts.recordings,
+                  sortedVitalSigns.length
+                )}
+                totalCount={sortedVitalSigns.length}
+                onShowMore={() => showMore('recordings')}
+                onShowLess={() => showLess('recordings')}
+              />
+            </>
           ) : (
             <EmptySection
               icon={Activity}
@@ -1171,7 +1830,10 @@ export default function ClinicalHistoryScreen() {
           )}
         </View>
 
+        {/* ----------------------------------------------------------------- */}
         {/* Other Observations */}
+        {/* ----------------------------------------------------------------- */}
+
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
@@ -1191,12 +1853,26 @@ export default function ClinicalHistoryScreen() {
           </View>
 
           {sortedOtherObservations.length ? (
-            sortedOtherObservations.map(observation => (
-              <ObservationCard
-                key={observation.id}
-                observation={observation}
+            <>
+              {sortedOtherObservations
+                .slice(0, visibleCounts.observations)
+                .map(observation => (
+                  <ObservationCard
+                    key={observation.id}
+                    observation={observation}
+                  />
+                ))}
+
+              <ShowMoreControls
+                visibleCount={Math.min(
+                  visibleCounts.observations,
+                  sortedOtherObservations.length
+                )}
+                totalCount={sortedOtherObservations.length}
+                onShowMore={() => showMore('observations')}
+                onShowLess={() => showLess('observations')}
               />
-            ))
+            </>
           ) : (
             <EmptySection
               icon={FileText}
@@ -1226,15 +1902,21 @@ export default function ClinicalHistoryScreen() {
   );
 }
 
+// -----------------------------------------------------------------------------
+// Styles
+// -----------------------------------------------------------------------------
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
   },
+
   content: {
     padding: spacing.lg,
     paddingBottom: spacing.xxxl * 2,
   },
+
   loadingContainer: {
     flex: 1,
     alignItems: 'center',
@@ -1242,26 +1924,31 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     gap: spacing.md,
   },
+
   loadingText: {
     color: colors.textSecondary,
     fontSize: typography.sizes.md,
   },
+
   errorText: {
     color: colors.danger,
     fontSize: typography.sizes.md,
     textAlign: 'center',
   },
+
   retryButton: {
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
     borderRadius: 10,
   },
+
   retryButtonText: {
     color: colors.white,
     fontSize: typography.sizes.sm,
     fontWeight: '700',
   },
+
   patientCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1270,6 +1957,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
+
   patientAvatar: {
     width: 48,
     height: 48,
@@ -1279,24 +1967,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: spacing.md,
   },
+
   patientAvatarText: {
     color: colors.primary,
     fontSize: typography.sizes.xl,
     fontWeight: '700',
   },
+
   patientInfo: {
     flex: 1,
   },
+
   patientName: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
   },
+
   patientSubtitle: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
     marginTop: 3,
   },
+
   patientSummaryIcon: {
     width: 38,
     height: 38,
@@ -1305,11 +1998,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   summaryRow: {
     flexDirection: 'row',
     gap: spacing.sm,
     marginBottom: spacing.lg,
   },
+
   summaryCard: {
     flex: 1,
     backgroundColor: colors.surface,
@@ -1317,46 +2012,55 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     alignItems: 'center',
   },
+
   summaryValue: {
     color: colors.primary,
     fontSize: typography.sizes.xxl,
     fontWeight: '700',
   },
+
   summaryLabel: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,
     marginTop: 3,
     textAlign: 'center',
   },
+
   errorBanner: {
     backgroundColor: colors.dangerLight,
     borderRadius: 10,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
+
   errorBannerText: {
     color: colors.danger,
     fontSize: typography.sizes.sm,
   },
+
   section: {
     marginBottom: spacing.lg,
   },
+
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.md,
   },
+
   sectionHeading: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
+
   sectionTitle: {
     color: colors.text,
     fontSize: typography.sizes.lg,
     fontWeight: '700',
   },
+
   sectionCount: {
     color: colors.primary,
     fontSize: typography.sizes.sm,
@@ -1366,17 +2070,42 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 12,
   },
+
+  paginationControls: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+
+  paginationButton: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 9,
+    backgroundColor: colors.primaryLight,
+  },
+
+  paginationButtonText: {
+    color: colors.primary,
+    fontSize: typography.sizes.sm,
+    fontWeight: '700',
+  },
+
   recordCard: {
     backgroundColor: colors.surface,
     borderRadius: 14,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
+
   recordHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
+
   recordIcon: {
     width: 40,
     height: 40,
@@ -1385,35 +2114,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   recordHeaderInfo: {
     flex: 1,
   },
+
   recordTitle: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
   },
+
   recordDate: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,
     marginTop: 3,
   },
+
   statusBadge: {
     backgroundColor: colors.background,
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
     borderRadius: 12,
   },
+
   statusText: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,
     fontWeight: '600',
   },
+
   recordDivider: {
     height: 1,
     backgroundColor: colors.border,
     marginVertical: spacing.md,
   },
+
   recordDetailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1421,10 +2157,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     gap: spacing.md,
   },
+
   detailLabel: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
   },
+
   detailValue: {
     flex: 1,
     color: colors.text,
@@ -1432,19 +2170,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'right',
   },
+
   recordFooter: {
     marginTop: spacing.xs,
   },
+
   recordReference: {
     color: colors.textLight,
     fontSize: typography.sizes.xs,
   },
+
   vitalGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.md,
   },
+
   vitalTile: {
     width: '48%',
     flexGrow: 1,
@@ -1452,33 +2194,39 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: spacing.md,
   },
+
   vitalLabel: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,
     marginBottom: spacing.xs,
   },
+
   vitalValue: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
   },
+
   groupSection: {
     marginTop: spacing.md,
     paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+
   groupSectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.sm,
   },
+
   groupSectionTitle: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
   },
+
   labCount: {
     color: colors.primary,
     backgroundColor: colors.primaryLight,
@@ -1488,75 +2236,90 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.xs,
     fontWeight: '700',
   },
+
   labResultsList: {
     gap: spacing.sm,
   },
+
   labResultItem: {
     backgroundColor: colors.background,
     borderRadius: 10,
     padding: spacing.md,
   },
+
   labResultHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+
   labResultTitle: {
     flex: 1,
     color: colors.text,
     fontSize: typography.sizes.sm,
     fontWeight: '700',
   },
+
   labStatusBadge: {
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: 12,
   },
+
   labStatusText: {
     fontSize: typography.sizes.xs,
     fontWeight: '600',
   },
+
   labResultValue: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
     marginTop: spacing.sm,
   },
+
   labResultNotes: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
     marginTop: spacing.xs,
     lineHeight: 19,
   },
+
   observationValue: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
     marginTop: spacing.md,
   },
+
   observationNotes: {
     marginTop: spacing.md,
     paddingTop: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+
   notesLabel: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,
     fontWeight: '600',
     marginBottom: spacing.xs,
   },
+
   notesText: {
     color: colors.text,
     fontSize: typography.sizes.sm,
     lineHeight: 20,
   },
+
   emptyRecordText: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
     marginTop: spacing.md,
   },
+
+  // Shared action styles for Encounter, Condition and Clinical Recording cards.
   observationActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1566,6 +2329,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+
   editObservationButton: {
     flex: 1,
     flexDirection: 'row',
@@ -1576,11 +2340,13 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.primaryLight,
   },
+
   editObservationButtonText: {
     color: colors.primary,
     fontSize: typography.sizes.sm,
     fontWeight: '700',
   },
+
   deleteObservationButton: {
     flex: 1,
     flexDirection: 'row',
@@ -1591,17 +2357,20 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.dangerLight,
   },
+
   deleteObservationButtonText: {
     color: colors.danger,
     fontSize: typography.sizes.sm,
     fontWeight: '700',
   },
+
   emptyCard: {
     backgroundColor: colors.surface,
     borderRadius: 14,
     padding: spacing.xl,
     alignItems: 'center',
   },
+
   emptyIcon: {
     width: 46,
     height: 46,
@@ -1611,12 +2380,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing.sm,
   },
+
   emptyTitle: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
     textAlign: 'center',
   },
+
   emptyDescription: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
@@ -1624,9 +2395,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginTop: spacing.xs,
   },
+
   bottomSpacing: {
     height: spacing.xxxl,
   },
+
   fab: {
     position: 'absolute',
     right: spacing.lg,
@@ -1643,11 +2416,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 5,
   },
+
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'flex-end',
   },
+
   actionSheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 22,
@@ -1656,6 +2431,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxxl,
   },
+
   modalHandle: {
     width: 42,
     height: 5,
@@ -1664,22 +2440,26 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: spacing.lg,
   },
+
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.md,
   },
+
   modalTitle: {
     color: colors.text,
     fontSize: typography.sizes.lg,
     fontWeight: '700',
   },
+
   modalSubtitle: {
     color: colors.textSecondary,
     fontSize: typography.sizes.sm,
     marginTop: 4,
   },
+
   closeButton: {
     width: 36,
     height: 36,
@@ -1688,6 +2468,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   actionItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1696,6 +2477,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     gap: spacing.md,
   },
+
   actionIcon: {
     width: 44,
     height: 44,
@@ -1704,14 +2486,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   actionInfo: {
     flex: 1,
   },
+
   actionTitle: {
     color: colors.text,
     fontSize: typography.sizes.md,
     fontWeight: '700',
   },
+
   actionDescription: {
     color: colors.textSecondary,
     fontSize: typography.sizes.xs,

@@ -23,8 +23,20 @@ export const encountersApi = {
     return response.data;
   },
 
-  async updateEncounter(id, encounter) {
-    const response = await api.put(`/fhir/r4/encounter/${id}`, encounter);
+  async updateEncounter(id, encounter, versionId) {
+    const response = await api.put(
+      `/fhir/r4/encounter/${id}`,
+      encounter,
+      versionId
+        ? { headers: { 'If-Match': `W/"${versionId}"` } }
+        : undefined
+    );
+
+    return response.data;
+  },
+
+  async deleteEncounter(id) {
+    const response = await api.delete(`/fhir/r4/encounter/${id}`);
     return response.data;
   },
 };
