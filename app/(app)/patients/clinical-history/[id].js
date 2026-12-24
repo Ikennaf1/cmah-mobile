@@ -5,10 +5,11 @@ import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView,
 import AppHeader from '../../../../src/components/layout/AppHeader';
 import { useDeleteCondition, usePatientConditions } from '../../../../src/hooks/useConditions';
 import { useDeleteEncounter, usePatientEncounters } from '../../../../src/hooks/useEncounters';
-import { usePatientMedicationRequests } from '../../../../src/hooks/useMedicationRequests';
+import { useDeleteMedicationRequest, usePatientMedicationRequests } from '../../../../src/hooks/useMedicationRequests';
 import { useDeleteObservation, usePatientObservations } from '../../../../src/hooks/useObservations';
 import { usePatient } from '../../../../src/hooks/usePatients';
 import { colors, spacing, typography } from '../../../../src/theme';
+
 
 // -----------------------------------------------------------------------------
 // General helpers
@@ -960,7 +961,12 @@ const ConditionCard = ({
 // Medication Request card
 // -----------------------------------------------------------------------------
 
-const MedicationRequestCard = ({ medicationRequest }) => {
+const MedicationRequestCard = ({
+  medicationRequest,
+  onEdit,
+  onDelete,
+  deleting = false,
+}) => {
   const status = medicationRequest?.status ?? 'unknown';
   const statusColor = getStatusColor(status);
   const dosage = getMedicationDosage(medicationRequest);
@@ -1062,6 +1068,34 @@ const MedicationRequestCard = ({ medicationRequest }) => {
           </Text>
         </View>
       ) : null}
+
+      {/* Medication Request actions */}
+      <View style={styles.observationActions}>
+        <Pressable
+          style={styles.editObservationButton}
+          onPress={onEdit}
+          disabled={deleting}
+        >
+          <Pencil size={16} color={colors.primary} />
+          <Text style={styles.editObservationButtonText}>Edit</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.deleteObservationButton}
+          onPress={onDelete}
+          disabled={deleting}
+        >
+          {deleting ? (
+            <ActivityIndicator size="small" color={colors.danger} />
+          ) : (
+            <Trash2 size={16} color={colors.danger} />
+          )}
+
+          <Text style={styles.deleteObservationButtonText}>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 };
@@ -1214,6 +1248,8 @@ export default function ClinicalHistoryScreen() {
   const [deletingObservationId, setDeletingObservationId] = useState(null);
   const [deletingEncounterId, setDeletingEncounterId] = useState(null);
   const [deletingConditionId, setDeletingConditionId] = useState(null);
+  const [deletingMedicationRequestId, setDeletingMedicationRequestId] =
+    useState(null);
 
   const [visibleCounts, setVisibleCounts] = useState({
     encounters: 1,
@@ -1248,6 +1284,7 @@ export default function ClinicalHistoryScreen() {
   const deleteObservation = useDeleteObservation();
   const deleteEncounter = useDeleteEncounter(patientId);
   const deleteCondition = useDeleteCondition(patientId);
+  const deleteMedicationRequest = useDeleteMedicationRequest(patientId);
 
   // ---------------------------------------------------------------------------
   // Patient query
@@ -1636,6 +1673,88 @@ export default function ClinicalHistoryScreen() {
   };
 
   // ---------------------------------------------------------------------------
+  // Medication Request editing
+  // ---------------------------------------------------------------------------
+
+  const handleEditMedicationRequest = medicationRequest => {
+    if (!medicationRequest?.id) return;
+
+    router.push({
+      pathname:
+        '/(app)/patients/clinical-history/medication-requests/edit/[id]',
+      params: {
+        id: medicationRequest.id,
+        patientId,
+      },
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Medication Request deletion
+  // ---------------------------------------------------------------------------
+
+  const handleDeleteMedicationRequest = medicationRequest => {
+    if (!medicationRequest?.id) return;
+
+    const versionId = medicationRequest?.meta?.versionId;
+
+    if (!versionId) {
+      Alert.alert(
+        'Unable to delete',
+        'The medication request version could not be identified. Please refresh the clinical history and try again.'
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Delete medication request?',
+      'This will permanently remove this medication request from the patient’s clinical history. This action cannot be undone.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingMedicationRequestId(medicationRequest.id);
+
+            try {
+              await deleteMedicationRequest.mutateAsync({
+                id: medicationRequest.id,
+                versionId,
+              });
+
+              await refetchMedicationRequests();
+
+              Alert.alert(
+                'Deleted',
+                'The medication request has been deleted.'
+              );
+            } catch (error) {
+              console.error(
+                'Unable to delete medication request:',
+                error
+              );
+
+              Alert.alert(
+                'Delete failed',
+                error?.response?.data?.message ??
+                  'The medication request could not be deleted. Please refresh and try again.'
+              );
+
+              await refetchMedicationRequests();
+            } finally {
+              setDeletingMedicationRequestId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // ---------------------------------------------------------------------------
   // Clinical recording editing
   // ---------------------------------------------------------------------------
 
@@ -1984,6 +2103,16 @@ export default function ClinicalHistoryScreen() {
                   <MedicationRequestCard
                     key={medicationRequest.id}
                     medicationRequest={medicationRequest}
+                    onEdit={() =>
+                      handleEditMedicationRequest(medicationRequest)
+                    }
+                    onDelete={() =>
+                      handleDeleteMedicationRequest(medicationRequest)
+                    }
+                    deleting={
+                      deletingMedicationRequestId ===
+                      medicationRequest.id
+                    }
                   />
                 ))}
 
@@ -2585,7 +2714,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
 
-  // Shared action styles for Encounter, Condition and Clinical Recording cards.
+  // Shared action styles for Encounter, Condition,
+  // Clinical Recording and Medication Request cards.
   observationActions: {
     flexDirection: 'row',
     alignItems: 'center',
