@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Activity, CalendarDays, ChevronRight, ClipboardList, FileText, Pencil, Pill, Plus, Stethoscope, Trash2, X } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppHeader from '../../../../src/components/layout/AppHeader';
 import { useDeleteCondition, usePatientConditions } from '../../../../src/hooks/useConditions';
 import { useDeleteEncounter, usePatientEncounters } from '../../../../src/hooks/useEncounters';
+import { usePatientMedicationRequests } from '../../../../src/hooks/useMedicationRequests';
 import { useDeleteObservation, usePatientObservations } from '../../../../src/hooks/useObservations';
 import { usePatient } from '../../../../src/hooks/usePatients';
 import { colors, spacing, typography } from '../../../../src/theme';
@@ -394,19 +395,108 @@ const getConditionSeverity = condition =>
   null;
 
 // -----------------------------------------------------------------------------
+// Medication Request helpers
+// -----------------------------------------------------------------------------
+
+const getMedicationName = medicationRequest => {
+  const medication = medicationRequest?.medicationCodeableConcept;
+
+  return (
+    medication?.text ??
+    medication?.coding?.find(item => item?.display)?.display ??
+    medicationRequest?.medicationReference?.display ??
+    'Medication not specified'
+  );
+};
+
+const getMedicationDate = medicationRequest =>
+  medicationRequest?.authoredOn ??
+  medicationRequest?.meta?.lastUpdated ??
+  null;
+
+const getMedicationStatus = status => {
+  const labels = {
+    active: 'Active',
+    'on-hold': 'On Hold',
+    cancelled: 'Cancelled',
+    completed: 'Completed',
+    entered_in_error: 'Entered in Error',
+    stopped: 'Stopped',
+    draft: 'Draft',
+    unknown: 'Unknown',
+  };
+
+  return labels[status] ?? status ?? 'Unknown';
+};
+
+const getMedicationDosage = medicationRequest => {
+  const instructions = medicationRequest?.dosageInstruction ?? [];
+
+  return instructions
+    .map(instruction => {
+      if (instruction.text) return instruction.text;
+
+      const dose = instruction.doseAndRate?.[0]?.doseQuantity;
+      const doseText = dose
+        ? `${dose.value ?? ''} ${dose.unit ?? ''}`.trim()
+        : '';
+
+      const route =
+        instruction.route?.text ??
+        instruction.route?.coding?.[0]?.display;
+
+      const frequency = instruction.timing?.code?.text;
+
+      return [doseText, route, frequency]
+        .filter(Boolean)
+        .join(' • ');
+    })
+    .filter(Boolean)
+    .join('\n');
+};
+
+const getMedicationQuantity = medicationRequest => {
+  const dispense = medicationRequest?.dispenseRequest;
+
+  if (!dispense) return null;
+
+  const quantity = dispense.quantity;
+
+  if (quantity) {
+    return `${quantity.value ?? ''} ${quantity.unit ?? ''}`.trim();
+  }
+
+  return null;
+};
+
+// -----------------------------------------------------------------------------
 // Status color
 // -----------------------------------------------------------------------------
 
 const getStatusColor = status => {
-  if (status === 'finished' || status === 'final') {
+  if (
+    status === 'finished' ||
+    status === 'final' ||
+    status === 'active' ||
+    status === 'completed'
+  ) {
     return colors.success;
   }
 
-  if (status === 'cancelled' || status === 'entered-in-error') {
+  if (
+    status === 'cancelled' ||
+    status === 'entered-in-error' ||
+    status === 'entered_in_error' ||
+    status === 'stopped'
+  ) {
     return colors.danger;
   }
 
-  if (status === 'in-progress' || status === 'preliminary') {
+  if (
+    status === 'in-progress' ||
+    status === 'preliminary' ||
+    status === 'on-hold'
+  ) {
     return colors.warning;
   }
 
@@ -484,12 +574,7 @@ const EncounterCard = ({
             { backgroundColor: `${statusColor}18` },
           ]}
         >
-          <Text
-            style={[
-              styles.statusText,
-              { color: statusColor },
-            ]}
-          >
+          <Text style={[styles.statusText, { color: statusColor }]}>
             {getEncounterStatus(status)}
           </Text>
         </View>
@@ -499,7 +584,6 @@ const EncounterCard = ({
 
       <View style={styles.recordDetailRow}>
         <Text style={styles.detailLabel}>Class</Text>
-
         <Text style={styles.detailValue}>
           {getEncounterClass(encounter)}
         </Text>
@@ -508,7 +592,6 @@ const EncounterCard = ({
       {encounter?.reasonCode?.[0]?.text ? (
         <View style={styles.recordDetailRow}>
           <Text style={styles.detailLabel}>Reason</Text>
-
           <Text style={styles.detailValue}>
             {encounter.reasonCode[0].text}
           </Text>
@@ -517,9 +600,7 @@ const EncounterCard = ({
 
       {encounter?.id ? (
         <View style={styles.recordFooter}>
-          <Text style={styles.recordReference}>
-            Encounter record
-          </Text>
+          <Text style={styles.recordReference}>Encounter record</Text>
         </View>
       ) : null}
 
@@ -530,10 +611,7 @@ const EncounterCard = ({
           disabled={deleting}
         >
           <Pencil size={16} color={colors.primary} />
-
-          <Text style={styles.editObservationButtonText}>
-            Edit
-          </Text>
+          <Text style={styles.editObservationButtonText}>Edit</Text>
         </Pressable>
 
         <Pressable
@@ -542,10 +620,7 @@ const EncounterCard = ({
           disabled={deleting}
         >
           {deleting ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.danger}
-            />
+            <ActivityIndicator size="small" color={colors.danger} />
           ) : (
             <Trash2 size={16} color={colors.danger} />
           )}
@@ -614,13 +689,8 @@ const VitalSignsCard = ({
               key={`${item.label}-${index}`}
               style={styles.vitalTile}
             >
-              <Text style={styles.vitalLabel}>
-                {item.label}
-              </Text>
-
-              <Text style={styles.vitalValue}>
-                {item.value}
-              </Text>
+              <Text style={styles.vitalLabel}>{item.label}</Text>
+              <Text style={styles.vitalValue}>{item.value}</Text>
             </View>
           ))}
         </View>
@@ -702,10 +772,7 @@ const VitalSignsCard = ({
           disabled={deleting}
         >
           <Pencil size={16} color={colors.primary} />
-
-          <Text style={styles.editObservationButtonText}>
-            Edit
-          </Text>
+          <Text style={styles.editObservationButtonText}>Edit</Text>
         </Pressable>
 
         <Pressable
@@ -714,10 +781,7 @@ const VitalSignsCard = ({
           disabled={deleting}
         >
           {deleting ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.danger}
-            />
+            <ActivityIndicator size="small" color={colors.danger} />
           ) : (
             <Trash2 size={16} color={colors.danger} />
           )}
@@ -829,7 +893,6 @@ const ConditionCard = ({
           {getConditionCategory(condition) ? (
             <View style={styles.recordDetailRow}>
               <Text style={styles.detailLabel}>Category</Text>
-
               <Text style={styles.detailValue}>
                 {getConditionCategory(condition)}
               </Text>
@@ -839,7 +902,6 @@ const ConditionCard = ({
           {getConditionSeverity(condition) ? (
             <View style={styles.recordDetailRow}>
               <Text style={styles.detailLabel}>Severity</Text>
-
               <Text style={styles.detailValue}>
                 {getConditionSeverity(condition)}
               </Text>
@@ -849,7 +911,6 @@ const ConditionCard = ({
           {verificationStatus ? (
             <View style={styles.recordDetailRow}>
               <Text style={styles.detailLabel}>Verification</Text>
-
               <Text style={styles.detailValue}>
                 {verificationStatus}
               </Text>
@@ -872,10 +933,7 @@ const ConditionCard = ({
           disabled={deleting}
         >
           <Pencil size={16} color={colors.primary} />
-
-          <Text style={styles.editObservationButtonText}>
-            Edit
-          </Text>
+          <Text style={styles.editObservationButtonText}>Edit</Text>
         </Pressable>
 
         <Pressable
@@ -884,10 +942,7 @@ const ConditionCard = ({
           disabled={deleting}
         >
           {deleting ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.danger}
-            />
+            <ActivityIndicator size="small" color={colors.danger} />
           ) : (
             <Trash2 size={16} color={colors.danger} />
           )}
@@ -897,6 +952,116 @@ const ConditionCard = ({
           </Text>
         </Pressable>
       </View>
+    </View>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// Medication Request card
+// -----------------------------------------------------------------------------
+
+const MedicationRequestCard = ({ medicationRequest }) => {
+  const status = medicationRequest?.status ?? 'unknown';
+  const statusColor = getStatusColor(status);
+  const dosage = getMedicationDosage(medicationRequest);
+  const quantity = getMedicationQuantity(medicationRequest);
+
+  const authoredDate = getMedicationDate(medicationRequest);
+
+  const validityPeriod =
+    medicationRequest?.dispenseRequest?.validityPeriod;
+
+  return (
+    <View style={styles.recordCard}>
+      <View style={styles.recordHeader}>
+        <View style={styles.recordIcon}>
+          <Pill size={19} color={colors.primary} />
+        </View>
+
+        <View style={styles.recordHeaderInfo}>
+          <Text style={styles.recordTitle}>
+            {getMedicationName(medicationRequest)}
+          </Text>
+
+          <Text style={styles.recordDate}>
+            {formatDate(authoredDate)}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: `${statusColor}18` },
+          ]}
+        >
+          <Text style={[styles.statusText, { color: statusColor }]}>
+            {getMedicationStatus(status)}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.recordDivider} />
+
+      {dosage ? (
+        <View style={styles.medicationDetail}>
+          <Text style={styles.detailLabel}>Dosage Instructions</Text>
+          <Text style={styles.medicationDetailValue}>{dosage}</Text>
+        </View>
+      ) : null}
+
+      {medicationRequest?.intent ? (
+        <View style={styles.recordDetailRow}>
+          <Text style={styles.detailLabel}>Intent</Text>
+          <Text style={styles.detailValue}>
+            {medicationRequest.intent}
+          </Text>
+        </View>
+      ) : null}
+
+      {medicationRequest?.priority ? (
+        <View style={styles.recordDetailRow}>
+          <Text style={styles.detailLabel}>Priority</Text>
+          <Text style={styles.detailValue}>
+            {medicationRequest.priority}
+          </Text>
+        </View>
+      ) : null}
+
+      {quantity ? (
+        <View style={styles.recordDetailRow}>
+          <Text style={styles.detailLabel}>Quantity</Text>
+          <Text style={styles.detailValue}>{quantity}</Text>
+        </View>
+      ) : null}
+
+      {validityPeriod?.start || validityPeriod?.end ? (
+        <View style={styles.recordDetailRow}>
+          <Text style={styles.detailLabel}>Prescription Period</Text>
+          <Text style={styles.detailValue}>
+            {validityPeriod.start
+              ? formatDate(validityPeriod.start)
+              : 'Not specified'}
+            {' – '}
+            {validityPeriod.end
+              ? formatDate(validityPeriod.end)
+              : 'Ongoing'}
+          </Text>
+        </View>
+      ) : null}
+
+      {medicationRequest?.reasonCode?.length ? (
+        <View style={styles.observationNotes}>
+          <Text style={styles.notesLabel}>Reason</Text>
+          <Text style={styles.notesText}>
+            {medicationRequest.reasonCode
+              .map(reason =>
+                reason.text ?? reason.coding?.[0]?.display
+              )
+              .filter(Boolean)
+              .join(', ')}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -936,9 +1101,7 @@ const ShowMoreControls = ({
           style={styles.paginationButton}
           onPress={onShowLess}
         >
-          <Text style={styles.paginationButtonText}>
-            Show less
-          </Text>
+          <Text style={styles.paginationButtonText}>Show less</Text>
         </Pressable>
       ) : null}
     </View>
@@ -1028,10 +1191,7 @@ const ClinicalActionMenu = ({
                 </Text>
               </View>
 
-              <ChevronRight
-                size={19}
-                color={colors.textLight}
-              />
+              <ChevronRight size={19} color={colors.textLight} />
             </Pressable>
           );
         })}
@@ -1058,6 +1218,7 @@ export default function ClinicalHistoryScreen() {
   const [visibleCounts, setVisibleCounts] = useState({
     encounters: 1,
     conditions: 1,
+    medicationRequests: 1,
     recordings: 1,
     observations: 1,
   });
@@ -1069,7 +1230,7 @@ export default function ClinicalHistoryScreen() {
   const showMore = key => {
     setVisibleCounts(previous => ({
       ...previous,
-      [key]: previous[key] + 5,
+      [key]: (previous[key] ?? 1) + 5,
     }));
   };
 
@@ -1096,6 +1257,7 @@ export default function ClinicalHistoryScreen() {
     data: patientData,
     isLoading: patientLoading,
     isError: patientError,
+    error: patientQueryError,
     refetch: refetchPatient,
   } = usePatient(patientId);
 
@@ -1107,6 +1269,7 @@ export default function ClinicalHistoryScreen() {
     data: encounterData,
     isLoading: encountersLoading,
     isError: encountersError,
+    error: encountersQueryError,
     refetch: refetchEncounters,
   } = usePatientEncounters(patientId);
 
@@ -1118,6 +1281,7 @@ export default function ClinicalHistoryScreen() {
     data: conditionData,
     isLoading: conditionsLoading,
     isError: conditionsError,
+    error: conditionsQueryError,
     refetch: refetchConditions,
   } = usePatientConditions(patientId);
 
@@ -1129,8 +1293,53 @@ export default function ClinicalHistoryScreen() {
     data: observationData,
     isLoading: observationsLoading,
     isError: observationsError,
+    error: observationsQueryError,
     refetch: refetchObservations,
   } = usePatientObservations(patientId);
+
+  // ---------------------------------------------------------------------------
+  // Medication Request query
+  // ---------------------------------------------------------------------------
+
+  const {
+    data: medicationRequestData,
+    isLoading: medicationRequestsLoading,
+    isError: medicationRequestsError,
+    error: medicationRequestsQueryError,
+    refetch: refetchMedicationRequests,
+  } = usePatientMedicationRequests(patientId);
+
+  // ---------------------------------------------------------------------------
+  // Query error diagnostics
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    const queries = {
+      Patient: patientQueryError,
+      Encounters: encountersQueryError,
+      Conditions: conditionsQueryError,
+      Observations: observationsQueryError,
+      MedicationRequests: medicationRequestsQueryError,
+    };
+
+    Object.entries(queries).forEach(([name, error]) => {
+      if (error) {
+        console.error(`[Clinical History] ${name} query failed:`, {
+          status: error?.response?.status,
+          url: error?.config?.url,
+          message:
+            error?.response?.data?.message ?? error?.message,
+          response: error?.response?.data,
+        });
+      }
+    });
+  }, [
+    patientQueryError,
+    encountersQueryError,
+    conditionsQueryError,
+    observationsQueryError,
+    medicationRequestsQueryError,
+  ]);
 
   // ---------------------------------------------------------------------------
   // Patient data
@@ -1165,6 +1374,15 @@ export default function ClinicalHistoryScreen() {
     [conditionData]
   );
 
+  const medicationRequests = useMemo(
+    () =>
+      getBundleResources(
+        medicationRequestData,
+        'MedicationRequest'
+      ),
+    [medicationRequestData]
+  );
+
   const vitalSigns = useMemo(
     () => observations.filter(isClinicalRecordingObservation),
     [observations]
@@ -1174,7 +1392,6 @@ export default function ClinicalHistoryScreen() {
   // Linked laboratory observations
   // ---------------------------------------------------------------------------
 
-  // Collect all child Observation IDs referenced by hasMember.
   const linkedLabIds = useMemo(() => {
     const ids = new Set();
 
@@ -1185,8 +1402,6 @@ export default function ClinicalHistoryScreen() {
     return ids;
   }, [observations]);
 
-  // Linked laboratory results are displayed inside their parent card.
-  // They must not appear again as standalone observations.
   const otherObservations = useMemo(
     () =>
       observations.filter(observation => {
@@ -1227,6 +1442,16 @@ export default function ClinicalHistoryScreen() {
     [conditions]
   );
 
+  const sortedMedicationRequests = useMemo(
+    () =>
+      [...medicationRequests].sort(
+        (a, b) =>
+          new Date(getMedicationDate(b) || 0).getTime() -
+          new Date(getMedicationDate(a) || 0).getTime()
+      ),
+    [medicationRequests]
+  );
+
   const sortedVitalSigns = useMemo(
     () =>
       [...vitalSigns].sort(
@@ -1255,13 +1480,15 @@ export default function ClinicalHistoryScreen() {
     patientLoading ||
     encountersLoading ||
     conditionsLoading ||
-    observationsLoading;
+    observationsLoading ||
+    medicationRequestsLoading;
 
   const handleRefresh = () => {
     refetchPatient();
     refetchEncounters();
     refetchConditions();
     refetchObservations();
+    refetchMedicationRequests();
   };
 
   // ---------------------------------------------------------------------------
@@ -1324,10 +1551,7 @@ export default function ClinicalHistoryScreen() {
                 'The encounter has been deleted.'
               );
             } catch (error) {
-              console.error(
-                'Unable to delete encounter:',
-                error
-              );
+              console.error('Unable to delete encounter:', error);
 
               Alert.alert(
                 'Delete failed',
@@ -1393,10 +1617,7 @@ export default function ClinicalHistoryScreen() {
                 'The condition has been deleted.'
               );
             } catch (error) {
-              console.error(
-                'Unable to delete condition:',
-                error
-              );
+              console.error('Unable to delete condition:', error);
 
               Alert.alert(
                 'Delete failed',
@@ -1430,7 +1651,7 @@ export default function ClinicalHistoryScreen() {
 
   // ---------------------------------------------------------------------------
   // Clinical recording deletion
-  // ---------------------------------------------------------------------------
+  // ----------------------------------------------------------------------------
 
   const handleDeleteClinicalRecording = observation => {
     if (!observation?.id) return;
@@ -1528,9 +1749,7 @@ export default function ClinicalHistoryScreen() {
           style={styles.retryButton}
           onPress={() => refetchPatient()}
         >
-          <Text style={styles.retryButtonText}>
-            Try again
-          </Text>
+          <Text style={styles.retryButtonText}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -1539,7 +1758,8 @@ export default function ClinicalHistoryScreen() {
   const hasErrors =
     encountersError ||
     conditionsError ||
-    observationsError;
+    observationsError ||
+    medicationRequestsError;
 
   // ---------------------------------------------------------------------------
   // Main screen
@@ -1574,9 +1794,7 @@ export default function ClinicalHistoryScreen() {
           </View>
 
           <View style={styles.patientInfo}>
-            <Text style={styles.patientName}>
-              {patientName}
-            </Text>
+            <Text style={styles.patientName}>{patientName}</Text>
 
             <Text style={styles.patientSubtitle}>
               Patient Clinical Records
@@ -1584,10 +1802,7 @@ export default function ClinicalHistoryScreen() {
           </View>
 
           <View style={styles.patientSummaryIcon}>
-            <CalendarDays
-              size={20}
-              color={colors.primary}
-            />
+            <CalendarDays size={20} color={colors.primary} />
           </View>
         </View>
 
@@ -1597,19 +1812,22 @@ export default function ClinicalHistoryScreen() {
             <Text style={styles.summaryValue}>
               {encounters.length}
             </Text>
-
-            <Text style={styles.summaryLabel}>
-              Encounters
-            </Text>
+            <Text style={styles.summaryLabel}>Encounters</Text>
           </View>
 
           <View style={styles.summaryCard}>
             <Text style={styles.summaryValue}>
               {conditions.length}
             </Text>
+            <Text style={styles.summaryLabel}>Conditions</Text>
+          </View>
 
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryValue}>
+              {medicationRequests.length}
+            </Text>
             <Text style={styles.summaryLabel}>
-              Conditions
+              Medication Requests
             </Text>
           </View>
 
@@ -1617,7 +1835,6 @@ export default function ClinicalHistoryScreen() {
             <Text style={styles.summaryValue}>
               {vitalSigns.length}
             </Text>
-
             <Text style={styles.summaryLabel}>
               Clinical Records
             </Text>
@@ -1627,10 +1844,7 @@ export default function ClinicalHistoryScreen() {
             <Text style={styles.summaryValue}>
               {otherObservations.length}
             </Text>
-
-            <Text style={styles.summaryLabel}>
-              Other Records
-            </Text>
+            <Text style={styles.summaryLabel}>Other Records</Text>
           </View>
         </View>
 
@@ -1649,14 +1863,8 @@ export default function ClinicalHistoryScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
-              <Stethoscope
-                size={19}
-                color={colors.primary}
-              />
-
-              <Text style={styles.sectionTitle}>
-                Encounters
-              </Text>
+              <Stethoscope size={19} color={colors.primary} />
+              <Text style={styles.sectionTitle}>Encounters</Text>
             </View>
 
             <Text style={styles.sectionCount}>
@@ -1706,14 +1914,8 @@ export default function ClinicalHistoryScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
-              <ClipboardList
-                size={19}
-                color={colors.primary}
-              />
-
-              <Text style={styles.sectionTitle}>
-                Conditions
-              </Text>
+              <ClipboardList size={19} color={colors.primary} />
+              <Text style={styles.sectionTitle}>Conditions</Text>
             </View>
 
             <Text style={styles.sectionCount}>
@@ -1757,17 +1959,61 @@ export default function ClinicalHistoryScreen() {
         </View>
 
         {/* ----------------------------------------------------------------- */}
+        {/* Medication Requests */}
+        {/* ----------------------------------------------------------------- */}
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionHeading}>
+              <Pill size={19} color={colors.primary} />
+              <Text style={styles.sectionTitle}>
+                Medication Requests
+              </Text>
+            </View>
+
+            <Text style={styles.sectionCount}>
+              {medicationRequests.length}
+            </Text>
+          </View>
+
+          {sortedMedicationRequests.length ? (
+            <>
+              {sortedMedicationRequests
+                .slice(0, visibleCounts.medicationRequests)
+                .map(medicationRequest => (
+                  <MedicationRequestCard
+                    key={medicationRequest.id}
+                    medicationRequest={medicationRequest}
+                  />
+                ))}
+
+              <ShowMoreControls
+                visibleCount={Math.min(
+                  visibleCounts.medicationRequests,
+                  sortedMedicationRequests.length
+                )}
+                totalCount={sortedMedicationRequests.length}
+                onShowMore={() => showMore('medicationRequests')}
+                onShowLess={() => showLess('medicationRequests')}
+              />
+            </>
+          ) : (
+            <EmptySection
+              icon={Pill}
+              title="No medication requests yet"
+              description="Medication prescriptions created for this patient will appear here."
+            />
+          )}
+        </View>
+
+        {/* ----------------------------------------------------------------- */}
         {/* Clinical Recordings */}
         {/* ----------------------------------------------------------------- */}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
-              <Activity
-                size={19}
-                color={colors.primary}
-              />
-
+              <Activity size={19} color={colors.primary} />
               <Text style={styles.sectionTitle}>
                 Clinical Recordings
               </Text>
@@ -1847,11 +2093,7 @@ export default function ClinicalHistoryScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionHeading}>
-              <FileText
-                size={19}
-                color={colors.primary}
-              />
-
+              <FileText size={19} color={colors.primary} />
               <Text style={styles.sectionTitle}>
                 Other Observations
               </Text>
@@ -2015,7 +2257,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginBottom: spacing.lg,
   },
-  
+
   summaryCard: {
     flexBasis: '48%',
     flexGrow: 1,
@@ -2181,6 +2423,18 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.sm,
     fontWeight: '600',
     textAlign: 'right',
+  },
+
+  medicationDetail: {
+    marginBottom: spacing.sm,
+  },
+
+  medicationDetailValue: {
+    color: colors.text,
+    fontSize: typography.sizes.sm,
+    fontWeight: '600',
+    marginTop: spacing.xs,
+    lineHeight: 20,
   },
 
   recordFooter: {
