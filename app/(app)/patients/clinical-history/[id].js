@@ -1605,6 +1605,16 @@ export default function ClinicalHistoryScreen() {
 
           <View style={styles.summaryCard}>
             <Text style={styles.summaryValue}>
+              {conditions.length}
+            </Text>
+
+            <Text style={styles.summaryLabel}>
+              Conditions
+            </Text>
+          </View>
+
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryValue}>
               {vitalSigns.length}
             </Text>
 
